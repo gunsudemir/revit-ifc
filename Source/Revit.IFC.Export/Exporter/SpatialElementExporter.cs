@@ -943,30 +943,13 @@ namespace Revit.IFC.Export.Exporter
                XYZ orig = new XYZ(0, 0, elevation + bottomOffset);
                Transform lcs = Transform.CreateTranslation(orig); // room calculated as level offset.
 
-               // Attempt 1:  'SweptSolid' IfcShapeRepresentation (with a 'BoudingBox').
-               // For Use2DRoomBoundaryForRoomVolumeCreation no Bounding Box will be created.
-               IFCAnyHandle shapeRep = ExtrusionExporter.CreateExtrudedSolidFromCurveLoop(exporterIFC, null, curveLoops, lcs, XYZ.BasisZ, scaledRoomHeight, true, out _);
-               if (!IFCAnyHandleUtil.IsNullOrHasNoValue(shapeRep))
-               {
-                  // Spaces shouldn't have styled items.
-                  HashSet<IFCAnyHandle> bodyItems = new HashSet<IFCAnyHandle>() { shapeRep };
-
-                  IFCAnyHandle contextOfItems = ExporterCacheManager.Get3DContextHandle(IFCRepresentationIdentifier.Body);
-                  shapeRep = RepresentationUtil.CreateSweptSolidRep(exporterIFC, spatialElement, catId, contextOfItems, bodyItems, null, null);
-                  IList<IFCAnyHandle> shapeReps = new List<IFCAnyHandle>() { shapeRep };
-
-                  IFCAnyHandle boundingBoxRep = BoundingBoxExporter.ExportBoundingBox(exporterIFC, geomElem, Transform.Identity);
-                  if (boundingBoxRep != null)
-                     shapeReps.Add(boundingBoxRep);
-
-                  repHnd = IFCInstanceExporter.CreateProductDefinitionShape(file, null, null, shapeReps);
-               }
-
-               // Attempt 2:  'BRep' IfcShapeRepresentation and 'Footprint' IfcShapeRepresentation.
+               // Attempt 1: 'BRep' IfcShapeRepresentation and 'Footprint' IfcShapeRepresentation.
+               // Preferred when ClosedShell geometry is available, as it properly represents
+               // room volume cuts from vertical boundary elements (walls, columns, etc.).
                // This will not run for Use2DRoomBoundaryForRoomVolumeCreation advanced option.
-               if ((repHnd == null) && (geomElem != null))
+               IFCAnyHandle shapeRep = null;
+               if (geomElem != null)
                {
-                  // Attempt to create Body Geometry for IfcSpace.
                   BodyData bodyData;
                   BodyExporterOptions bodyExporterOptions = new BodyExporterOptions(true, ExportOptionsCache.ExportTessellationLevel.Medium);
                   repHnd = RepresentationUtil.CreateAppropriateProductDefinitionShape(exporterIFC, spatialElement,
@@ -989,16 +972,36 @@ namespace Revit.IFC.Export.Exporter
                   }
                }
 
+               // Attempt 2: 'SweptSolid' IfcShapeRepresentation (with a 'BoundingBox').
+               // Fallback when BRep is not available or failed.
+               // For Use2DRoomBoundaryForRoomVolumeCreation no Bounding Box will be created.
+               if (repHnd == null)
+               {
+                  shapeRep = ExtrusionExporter.CreateExtrudedSolidFromCurveLoop(exporterIFC, null, curveLoops, lcs, XYZ.BasisZ, scaledRoomHeight, true, out _);
+                  if (!IFCAnyHandleUtil.IsNullOrHasNoValue(shapeRep))
+                  {
+                     HashSet<IFCAnyHandle> bodyItems = new HashSet<IFCAnyHandle>() { shapeRep };
+
+                     IFCAnyHandle contextOfItems = ExporterCacheManager.Get3DContextHandle(IFCRepresentationIdentifier.Body);
+                     shapeRep = RepresentationUtil.CreateSweptSolidRep(exporterIFC, spatialElement, catId, contextOfItems, bodyItems, null, null);
+                     IList<IFCAnyHandle> shapeReps = new List<IFCAnyHandle>() { shapeRep };
+
+                     IFCAnyHandle boundingBoxRep = BoundingBoxExporter.ExportBoundingBox(exporterIFC, geomElem, Transform.Identity);
+                     if (boundingBoxRep != null)
+                        shapeReps.Add(boundingBoxRep);
+
+                     repHnd = IFCInstanceExporter.CreateProductDefinitionShape(file, null, null, shapeReps);
+                  }
+               }
+
                // Attempt 3 (final fallback): Try 'SweptSolid' using the CurveLoops, forcing the Use2DRoomBoundaryForRoomVolumeCreation option.
-               // If the Use2DRoomBoundaryForRoomVolumeCreation was already set, this was already done for attempt 1, so there is no need to  do it again here.
-               // Also the CurveLoops were used to build the FootPrint, so this should be equivalent to using any 'FootPrint' alternate representation.
+               // If the Use2DRoomBoundaryForRoomVolumeCreation was already set, this was already done for attempt 2, so there is no need to do it again here.
                if ((repHnd == null) && !ExporterCacheManager.ExportOptionsCache.Use2DRoomBoundaryForRoomVolumeCreation)
                {
                   shapeRep = ExtrusionExporter.CreateExtrudedSolidFromCurveLoop(exporterIFC, null, curveLoops, lcs, XYZ.BasisZ, scaledRoomHeight, true, out _);
                   if (IFCAnyHandleUtil.IsNullOrHasNoValue(shapeRep))
                      return null;
 
-                  // Spaces shouldn't have styled items.
                   HashSet<IFCAnyHandle> bodyItems = new HashSet<IFCAnyHandle>() { shapeRep };
 
                   IFCAnyHandle contextOfItems = ExporterCacheManager.Get3DContextHandle(IFCRepresentationIdentifier.Body);
