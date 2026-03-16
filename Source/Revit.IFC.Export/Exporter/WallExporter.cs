@@ -833,7 +833,26 @@ namespace Revit.IFC.Export.Exporter
          return (!exportParts && !exportByComponents && exportingWallElement && exportingAxis &&
             trimmedCurve != null && !isCurtainPanel &&
             !HasUnsupportedStackWallOpenings(wallElement) &&
-            !HasUnsupportedCutsWallSweeps(wallElement, hasCutsWallSweep));
+            !HasUnsupportedCutsWallSweeps(wallElement, hasCutsWallSweep) &&
+            !HasNonWallJoinedElements(wallElement));
+      }
+
+      private static bool HasNonWallJoinedElements(Wall wallElement)
+      {
+         if (wallElement == null)
+            return false;
+
+         Document doc = wallElement.Document;
+         ICollection<ElementId> joinedElements = JoinGeometryUtils.GetJoinedElements(doc, wallElement);
+
+         foreach (ElementId joinedId in joinedElements)
+         {
+            Element joinedElement = doc.GetElement(joinedId);
+            if (joinedElement != null && !(joinedElement is Wall))
+               return true;
+         }
+
+         return false;
       }
  
       private static bool HasUnsupportedStackWallOpenings(Wall wallElement)
